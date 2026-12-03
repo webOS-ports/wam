@@ -50,6 +50,10 @@ class DeviceInfoImpl : public DeviceInfo {
   //! sets it.
   static bool ReadTabletUi(const std::vector<std::string>& conf_files);
 
+  //! \brief |model_name| with every byte outside 7-bit ASCII left out, as
+  //! LunaSysMgr made deviceInfo's modelNameAscii from modelName.
+  static std::string AsciiModelName(const std::string& model_name);
+
  private:
   void UpdateTvDeviceInfo();
 

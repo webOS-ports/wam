@@ -394,9 +394,24 @@ void DeviceInfoImpl::Initialize() {
 
 }
 
+std::string DeviceInfoImpl::AsciiModelName(const std::string& model_name) {
+  std::string ascii;
+  ascii.reserve(model_name.size());
+  for (const char c : model_name) {
+    if (static_cast<unsigned char>(c) < 0x80) {
+      ascii.push_back(c);
+    }
+  }
+  return ascii;
+}
+
 void DeviceInfoImpl::UpdateTvDeviceInfo() {
   Json::Value device_info_json(Json::objectValue);
   device_info_json["modelName"] = model_name_;
+  // LunaSysMgr reported this beside modelName, and Mojo applications read it
+  // unchecked: pReader calls modelNameAscii.toLowerCase() on its first line,
+  // and without it its card stays blank.
+  device_info_json["modelNameAscii"] = AsciiModelName(model_name_);
   device_info_json["platformVersion"] = platform_version_;
   {
     // "major.minor.dot". sscanf("%d") made a field out of int's range

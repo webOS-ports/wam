@@ -235,3 +235,15 @@ TEST_F(DashboardHeightTest, aTabletUiThatIsNoBooleanIsNotTaken) {
 
   EXPECT_TRUE(ReadTabletUi({"a.conf", "b.conf", "c.conf"}));
 }
+
+TEST(AsciiModelNameTest, keepsAnAsciiNameAsItIs) {
+  EXPECT_EQ(DeviceInfoImpl::AsciiModelName("brax3"), "brax3");
+  EXPECT_EQ(DeviceInfoImpl::AsciiModelName(""), "");
+}
+
+TEST(AsciiModelNameTest, leavesOutEveryByteOutsideAscii) {
+  // "Pr\u00e9 \u2162": the two bytes of the e acute and the three of the
+  // Roman numeral go, the rest stays in order.
+  EXPECT_EQ(DeviceInfoImpl::AsciiModelName("Pr\xc3\xa9 \xe2\x85\xa2"), "Pr ");
+  EXPECT_EQ(DeviceInfoImpl::AsciiModelName("\x7f\x80\xff"), "\x7f");
+}

@@ -89,6 +89,9 @@ class WebAppManager {
   // went: its app's windows, when |app| is the only instance of that app.
   // Empty for a window.open() window itself.
   std::vector<std::string> WindowsOnlyOpenedBy(const WebAppBase* app) const;
+  // Whether |window|, a window.open() window whose renderer has crashed, shared
+  // that renderer with its app's own page.
+  bool CrashedWithItsApp(const WebAppBase* window) const;
 
   std::string Launch(const std::string& app_desc_string,
                      const std::string& params,
@@ -245,6 +248,8 @@ class WebAppManager {
   std::unique_ptr<WebAppFactoryManager> web_app_factory_;
 
   std::unordered_map<std::string, int> last_crashed_app_ids_;
+  // The crashed renderer of an app that was closed for crashing too often.
+  uint32_t closed_app_renderer_pid_ = 0;
   // While an app is being launched, until it is in app_list_ (OnLaunchUrl()).
   bool hold_running_app_posts_ = false;
 

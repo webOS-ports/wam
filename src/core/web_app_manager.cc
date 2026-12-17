@@ -307,6 +307,25 @@ std::vector<std::string> WebAppManager::WindowsOnlyOpenedBy(
   return windows;
 }
 
+bool WebAppManager::CrashedWithItsApp(const WebAppBase* window) const {
+  if (!IsWindowOpenInstanceId(window->InstanceId()) || !window->Page()) {
+    return false;
+  }
+  const uint32_t pid = window->Page()->LoadedWebProcessPID();
+  if (pid == 0) {
+    return false;
+  }
+  if (pid == closed_app_renderer_pid_) {
+    return true;
+  }
+  return std::any_of(
+      app_list_.begin(), app_list_.end(), [&](const WebAppBase* app) {
+        return app->AppId() == window->AppId() &&
+               !IsWindowOpenInstanceId(app->InstanceId()) && app->Page() &&
+               app->Page()->LoadedWebProcessPID() == pid;
+      });
+}
+
 bool WebAppManager::OnPauseApp(const std::string& instance_id) {
   if (WebAppBase* app = FindAppByInstanceId(instance_id)) {
     // although, name of the handler-function as well as the code it
@@ -658,6 +677,24 @@ bool WebAppManager::ProcessCrashed(const std::string& app_id,
     return false;
   }
 
+  // A window.open() window works through the page that opened it (Enyo's
+  // windows share its enyo.application). Reloaded on its own, next to an app
+  // page that starts afresh and opens its windows again, it stays blank.
+  if (CrashedWithItsApp(app)) {
+    LOG_INFO(MSGID_WEBPROC_CRASH, 2, PMLOGKS("APP_ID", app_id.c_str()),
+             PMLOGKS("INSTANCE_ID", instance_id.c_str()),
+             "crashed with its app's page; close window");
+    // Closing an app clears the crash counts. This is part of the app's crash:
+    // without its count an app that keeps crashing would never be closed.
+    const std::unordered_map<std::string, int> crash_counts =
+        last_crashed_app_ids_;
+    // Kept alive, it would only be hidden.
+    app->SetKeepAlive(false);
+    CloseAppInternal(app, true);
+    last_crashed_app_ids_ = crash_counts;
+    return true;
+  }
+
   if (app->IsWindowed()) {
     if (app->IsActivated()) {
       last_crashed_app_ids_[app->AppId()]++;
@@ -669,6 +706,9 @@ bool WebAppManager::ProcessCrashed(const std::string& app_id,
                  PMLOGKS("INSTANCE_ID", instance_id.c_str()),
                  PMLOGKS("InForeground", "true"),
                  PMLOGKS("Reloading limit", "Close app"), "");
+        if (!IsWindowOpenInstanceId(instance_id)) {
+          closed_app_renderer_pid_ = app->Page()->LoadedWebProcessPID();
+        }
         CloseAppInternal(app, true);
       } else {
         LOG_INFO(MSGID_WEBPROC_CRASH, 4, PMLOGKS("APP_ID", app_id.c_str()),

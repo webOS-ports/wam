@@ -106,6 +106,9 @@ class WebPageBase {
   virtual void EvaluateJavaScriptInAllFrames(const std::string& js_code,
                                              const char* method = {}) = 0;
   virtual uint32_t GetWebProcessPID() const = 0;
+  // The renderer that last finished loading this page. Unlike
+  // GetWebProcessPID() it is still known once that renderer has crashed.
+  uint32_t LoadedWebProcessPID() const { return loaded_web_process_pid_; }
   virtual void CreatePalmSystem(WebAppBase* app) = 0;
   virtual void SetUseLaunchOptimization(bool /*enabled*/,
                                         int /*delay_ms*/ = {}) {}
@@ -179,6 +182,7 @@ class WebPageBase {
   virtual void SetVisible(bool /*visible*/) {}
   virtual bool DoDeeplinking(const std::string& launch_params);
 
+  void SetLoadedWebProcessPID(uint32_t pid) { loaded_web_process_pid_ = pid; }
   void HandleLoadStarted();
   void HandleLoadFinished();
   void HandleLoadFailed(int error_code);
@@ -221,6 +225,7 @@ class WebPageBase {
 
   bool cleaning_resources_ = false;
   bool is_preload_ = false;
+  uint32_t loaded_web_process_pid_ = 0;
 };
 
 #endif  // CORE_WEB_PAGE_BASE_H_

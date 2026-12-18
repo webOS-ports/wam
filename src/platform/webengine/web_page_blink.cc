@@ -946,6 +946,7 @@ void WebPageBlink::DidResumeDOM() {
 }
 
 void WebPageBlink::LoadFinished(const std::string& url) {
+  SetLoadedWebProcessPID(GetWebProcessPID());
   LOG_INFO(MSGID_LOAD, 3, PMLOGKS("APP_ID", AppId().c_str()),
            PMLOGKS("INSTANCE_ID", InstanceId().c_str()),
            PMLOGKFV("PID", "%d", GetWebProcessPID()), "[FINISH ]%s",

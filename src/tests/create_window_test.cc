@@ -56,6 +56,7 @@ using ::testing::IsEmpty;
 using ::testing::Not;
 using ::testing::Pair;
 using ::testing::Return;
+using ::testing::ReturnRef;
 using ::testing::UnorderedElementsAre;
 
 constexpr char kAppDesc[] =
@@ -209,6 +210,13 @@ class WindowAppMock : public WebAppBaseMock {
     resizes_.emplace_back(width, height);
   }
 
+  bool IsWindowed() const override { return foreground_; }
+  bool IsActivated() const override { return foreground_; }
+  bool IsNormal() override { return foreground_; }
+  bool HideWindow() override { return hides_; }
+  void SetForeground() { foreground_ = true; }
+  void SetHides() { hides_ = true; }
+
   void SetAddedToWindowManager() { added_to_window_mgr_ = true; }
   int ShowWindowCalls() const { return show_window_calls_; }
 
@@ -220,6 +228,8 @@ class WindowAppMock : public WebAppBaseMock {
   Properties properties_;
   std::vector<std::pair<int, int>> resizes_;
   int show_window_calls_ = 0;
+  bool foreground_ = false;
+  bool hides_ = false;
 };
 
 class WindowAppFactoryManager : public WebAppFactoryManager {
@@ -1384,3 +1394,106 @@ TEST_F(CreateWindowTest, LaunchedAppIsInEveryListPosted) {
   WebAppManager::Instance()->SetPlatformModules(
       std::make_unique<PlatformModuleFactoryImpl>());
 }
+
+namespace {
+
+// A renderer crash takes an app's page and the windows it opened together. The
+// page is loaded again and opens its windows anew; a window reloaded on its own
+// has no opener to work through (Email's old mail card stayed, blank, beside
+// the new one).
+class CrashWithAppTest : public CreateWindowTest {
+ protected:
+  static constexpr int kRenderer = 4242;
+
+  // The app itself, and a window of it, loaded by these renderers.
+  void OpenAppAndWindow(int app_pid, int window_pid) {
+    ASSERT_NO_FATAL_FAILURE(OpenFrom(opener_.get(), &view_));
+    Load(view_, app_pid);
+    app_page_ = KeepWindow();
+    kept_.back()->SetInstanceId(kAppInstance);
+    app_page_->SetInstanceId(kAppInstance);
+
+    ASSERT_NO_FATAL_FAILURE(OpenFrom(opener_.get(), &view_));
+    Load(view_, window_pid);
+    window_id_ = app_->InstanceId();
+    ASSERT_TRUE(WebAppManager::IsWindowOpenInstanceId(window_id_));
+  }
+
+  void Load(WebViewMock* view, int pid) {
+    EXPECT_CALL(*view, RenderProcessPid()).WillRepeatedly(Return(pid));
+    static const std::string kUrl = "file:///index.html";
+    EXPECT_CALL(*view, GetUrl()).WillRepeatedly(ReturnRef(kUrl));
+    Window()->LoadFinished(kUrl);
+  }
+
+  // True when the crash closed the window, which deletes its app.
+  bool CrashWindow() {
+    Window()->RenderProcessCrashed();
+    const bool closed =
+        !WebAppManager::Instance()->FindAppByInstanceId(window_id_);
+    if (closed) {
+      app_ = nullptr;
+    }
+    return closed;
+  }
+
+  static constexpr char kAppInstance[] = "2fefbe44-8fa2-4af1-9f10-6637ad0767fc0";
+  WebPageBlink* app_page_ = nullptr;
+  // The view made last, also by a page recreating its own after a crash.
+  WebViewMock* view_ = nullptr;
+  std::string window_id_;
+};
+
+TEST_F(CrashWithAppTest, TheWindowIsClosed) {
+  ASSERT_NO_FATAL_FAILURE(OpenAppAndWindow(kRenderer, kRenderer));
+  app_page_->RenderProcessCrashed();
+  EXPECT_TRUE(CrashWindow());
+  EXPECT_EQ(WebAppManager::Instance()->FindAppByInstanceId(kAppInstance),
+            kept_.back());
+}
+
+// The engine tells the pages of a renderer in no given order.
+TEST_F(CrashWithAppTest, TheWindowIsClosedWhenToldFirst) {
+  ASSERT_NO_FATAL_FAILURE(OpenAppAndWindow(kRenderer, kRenderer));
+  EXPECT_TRUE(CrashWindow());
+}
+
+// Email's mail card: closing a window that is kept alive only hides it.
+TEST_F(CrashWithAppTest, AKeepAliveWindowIsClosed) {
+  ASSERT_NO_FATAL_FAILURE(OpenAppAndWindow(kRenderer, kRenderer));
+  app_->SetKeepAlive(true);
+  app_->SetHides();
+  EXPECT_TRUE(CrashWindow());
+}
+
+// A sign-in window on the provider's site has a renderer of its own; the page
+// that opened it is still there.
+TEST_F(CrashWithAppTest, AWindowWithItsOwnRendererStays) {
+  ASSERT_NO_FATAL_FAILURE(OpenAppAndWindow(kRenderer, kRenderer + 1));
+  EXPECT_FALSE(CrashWindow());
+}
+
+// An app that keeps crashing is closed in the end. Closing its windows must
+// not start the count again, and they go with it then too.
+TEST_F(CrashWithAppTest, TheAppsCrashesStillCount) {
+  // WebAppManager remembers the renderer of an app it closed.
+  constexpr int kOther = kRenderer + 2;
+  ASSERT_NO_FATAL_FAILURE(OpenAppAndWindow(kOther, kOther));
+  WindowAppMock* parent = kept_.back();
+  parent->SetForeground();
+
+  app_page_->RenderProcessCrashed();
+  ASSERT_EQ(WebAppManager::Instance()->FindAppByInstanceId(kAppInstance), parent);
+  ASSERT_TRUE(CrashWindow());
+
+  ASSERT_NO_FATAL_FAILURE(OpenFrom(opener_.get(), &view_));
+  Load(view_, kOther);
+  window_id_ = app_->InstanceId();
+
+  app_page_->RenderProcessCrashed();
+  ASSERT_EQ(WebAppManager::Instance()->FindAppByInstanceId(kAppInstance), nullptr);
+  kept_.pop_back();
+  EXPECT_TRUE(CrashWindow());
+}
+
+}  // namespace
